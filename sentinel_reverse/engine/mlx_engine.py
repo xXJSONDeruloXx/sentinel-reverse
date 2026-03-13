@@ -50,9 +50,16 @@ class ReverseResult:
     confidence: float
     output: str
     metadata: Dict[str, Any] = field(default_factory=dict)
+    elapsed_ms: float = 0.0
     inference_time_ms: float = 0.0
     token_count: int = 0
     round_num: int = 1
+
+    def __post_init__(self):
+        if self.inference_time_ms == 0.0 and self.elapsed_ms != 0.0:
+            self.inference_time_ms = self.elapsed_ms
+        elif self.elapsed_ms == 0.0 and self.inference_time_ms != 0.0:
+            self.elapsed_ms = self.inference_time_ms
 
 
 @dataclass
@@ -64,10 +71,10 @@ class FunctionContext:
     size: int
     call_refs: List[int] = field(default_factory=list)
     data_refs: List[int] = field(default_factory=list)
-    decompiled: Optional[str] = None
-    predicted_name: Optional[str] = None
+    decompiled: Optional[str] = ""
+    predicted_name: Optional[str] = ""
     complexity: int = 0
-    arch: str = "x86_64"
+    arch: str = ""
 
 
 # Task-specific prompt templates
@@ -180,7 +187,40 @@ Infer types for all variables and parameters:
 Output JSON:
 {{"signature": "return_type func(param1_type, ...)", "locals": {{"var_name": "type"}}, "structs": [{{"name": "...", "fields": [{{"offset": 0, "type": "...", "name": "..."}}]}}]}}
 """,
+
+    AnalysisTask.CONTROL_FLOW: """Analyze the following {arch} assembly and summarize its control flow.
+
+```asm
+{assembly}
+```
+
+{context}
+
+Output a concise structured description of:
+1. Basic blocks
+2. Branch conditions
+3. Loops
+4. Exit paths
+""",
+
+    AnalysisTask.DATA_FLOW: """Analyze the following {arch} assembly and summarize its data flow.
+
+```asm
+{assembly}
+```
+
+{context}
+
+Describe:
+1. Inputs and outputs
+2. Key register/value transformations
+3. Memory reads/writes
+4. External calls and their role
+""",
 }
+
+# Backward-compatible alias used by tests/documentation
+TASK_PROMPTS = REVERSE_PROMPTS
 
 
 class MLXReverseEngine:

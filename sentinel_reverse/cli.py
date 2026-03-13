@@ -58,7 +58,7 @@ BINARY_FORMATS = {
 def detect_binary_format(filepath: str) -> dict:
     """Detect binary file format from magic bytes."""
     with open(filepath, "rb") as f:
-        header = f.read(16)
+        header = f.read(64)
         f.seek(0, 2)
         file_size = f.tell()
 
@@ -105,10 +105,21 @@ def detect_binary_format(filepath: str) -> dict:
     elif "Mach-O" in fmt:
         arch = "arm64" if "64" in fmt else "arm"
     elif fmt == "ELF":
-        if len(header) > 4 and header[4] == 2:
-            arch = "x86_64"
+        if len(header) >= 20:
+            ei_class = header[4]
+            e_machine = struct.unpack("<H", header[18:20])[0]
+            if e_machine == 0x3E:
+                arch = "x86_64"
+            elif e_machine == 0x03:
+                arch = "x86"
+            elif e_machine == 0x28:
+                arch = "arm"
+            elif e_machine == 0xB7:
+                arch = "arm64"
+            else:
+                arch = "x86_64" if ei_class == 2 else "x86"
         else:
-            arch = "x86"
+            arch = "x86_64" if len(header) > 4 and header[4] == 2 else "x86"
 
     return {
         "format": fmt,
@@ -319,13 +330,13 @@ def extract_binary_info(binary_path: str, logger) -> dict:
     functions = []
     for func in functions_raw:
         fname = func.get("name", f"fcn_{len(functions)}")
-        faddr = func.get("offset", 0)
+        faddr = func.get("offset", func.get("addr", func.get("vaddr", 0)))
         fsize = func.get("size", 0)
-        if fsize < 4 or fsize > 100000:
+        if faddr <= 0 or fsize < 4 or fsize > 100000:
             continue
 
         disasm = r2.cmd(f"pdf @ {faddr}") or ""
-        if not disasm.strip():
+        if not disasm.strip() or "invalid" in disasm[:200]:
             disasm = r2.cmd(f"pd {min(fsize // 2, 200)} @ {faddr}") or ""
 
         functions.append(
